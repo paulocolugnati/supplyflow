@@ -46,7 +46,7 @@ In Brazil, most sales between distributors and their customers happen on WhatsAp
 
 ## Tech stack
 
-- **Back end:** Python 3, Flask (blueprints), SQLite through [CS50's SQL library](https://cs50.readthedocs.io/libraries/cs50/python/)
+- **Back end:** Python 3, Flask (blueprints), SQLite locally and PostgreSQL in production, through [CS50's SQL library](https://cs50.readthedocs.io/libraries/cs50/python/)
 - **Front end:** Jinja templates, plain HTML, CSS and JavaScript (no front-end framework)
 - **Tests:** Python's built-in `unittest`
 
@@ -89,11 +89,21 @@ python -m unittest discover tests
 
 66 tests: 47 unit tests for the business rules, 18 scenarios that drive the whole app through its real routes on a temporary database (642 checks), and a check of 47 database rules.
 
+## Deploy on Vercel
+
+Locally the app uses SQLite (`project.db`). With `DATABASE_URL` set it uses PostgreSQL instead, which is how it runs on Vercel (the Vercel disk is not permanent).
+
+1. Import the repository on Vercel and add a Neon (PostgreSQL) database from the Vercel Marketplace; it creates `DATABASE_URL`.
+2. Add the environment variables `SECRET_KEY` (a long random text), and for the public demo `DEMO_MODE=1` and `CRON_SECRET` (another random text).
+3. Deploy, then build the demo once: `curl -H "Authorization: Bearer <CRON_SECRET>" https://<your-app>.vercel.app/internal/reset-demo`. The cron in `vercel.json` rebuilds it every day at 3 a.m. São Paulo time.
+
+Run the tests on PostgreSQL with `TEST_DATABASE_URL=postgresql://user:pass@host/postgres python -m unittest discover tests` (each scenario creates and drops its own database).
+
 ## Project structure
 
 ```
 app.py               app factory, CSRF, security headers, auth, error pages, CLI commands
-database.py          SQLite connection (CS50 SQL library)
+database.py          database connection, SQLite or PostgreSQL (CS50 SQL library)
 schema.sql           18 tables, constraints and the plan catalog
 permissions.py       roles, plan quotas and per-company query scoping
 helpers.py           money/date formatting, CNPJ/phone/e-mail validation, tokens

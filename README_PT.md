@@ -46,7 +46,7 @@ No Brasil, a maior parte das vendas entre distribuidoras e clientes acontece pel
 
 ## Tecnologias
 
-- **Servidor:** Python 3, Flask (blueprints), SQLite pela [biblioteca SQL do CS50](https://cs50.readthedocs.io/libraries/cs50/python/)
+- **Servidor:** Python 3, Flask (blueprints), SQLite no computador e PostgreSQL em produção, pela [biblioteca SQL do CS50](https://cs50.readthedocs.io/libraries/cs50/python/)
 - **Interface:** templates Jinja, HTML, CSS e JavaScript puros (sem framework de front-end)
 - **Testes:** `unittest`, que já vem com o Python
 
@@ -89,11 +89,21 @@ python -m unittest discover tests
 
 São 66 testes: 47 testes unitários das regras de negócio, 18 cenários que usam o sistema inteiro pelas rotas reais num banco temporário (642 conferências) e uma verificação de 47 regras do banco.
 
+## Publicar na Vercel
+
+No computador o app usa SQLite (`project.db`). Com `DATABASE_URL` definida ele usa PostgreSQL, que é como roda na Vercel (o disco da Vercel não é permanente).
+
+1. Importe o repositório na Vercel e adicione um banco Neon (PostgreSQL) pelo Marketplace da Vercel; ele cria a `DATABASE_URL`.
+2. Adicione as variáveis `SECRET_KEY` (um texto aleatório longo) e, para a demonstração pública, `DEMO_MODE=1` e `CRON_SECRET` (outro texto aleatório).
+3. Publique e monte a demonstração uma vez: `curl -H "Authorization: Bearer <CRON_SECRET>" https://<seu-app>.vercel.app/internal/reset-demo`. O cron do `vercel.json` recria tudo todo dia às 3h de São Paulo.
+
+Para rodar os testes no PostgreSQL: `TEST_DATABASE_URL=postgresql://usuario:senha@host/postgres python -m unittest discover tests` (cada cenário cria e apaga o próprio banco).
+
 ## Estrutura
 
 ```
 app.py               criação do app, CSRF, cabeçalhos de segurança, login, páginas de erro, comandos
-database.py          conexão com o SQLite (biblioteca SQL do CS50)
+database.py          conexão com o banco, SQLite ou PostgreSQL (biblioteca SQL do CS50)
 schema.sql           18 tabelas, restrições e o catálogo de planos
 permissions.py       cargos, cotas dos planos e o filtro de cada consulta por empresa
 helpers.py           formatação de dinheiro e datas, validação de CNPJ/telefone/e-mail, tokens

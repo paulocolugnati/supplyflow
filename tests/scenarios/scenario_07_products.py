@@ -30,7 +30,7 @@ def rows(r):
     return [html.unescape(x) for x in re.findall(r'<strong class="produto-nome">([^<]+)</strong>', r.text)]
 
 def product(sku):
-    found = db.execute("SELECT * FROM products WHERE sku = ?", sku)
+    found = db.execute("SELECT * FROM products WHERE sku = ? ORDER BY id", sku)
     return found[0] if found else None
 
 print("-- helpers")

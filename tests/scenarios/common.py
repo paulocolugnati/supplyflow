@@ -40,13 +40,40 @@ import database  # noqa: E402
 # EN: a temporary database, created from schema.sql and removed when the process ends
 # PT: um banco temporário, criado a partir do schema.sql e apagado quando o processo termina
 _folder = tempfile.mkdtemp(prefix="supplyflow-test-")
-_path = os.path.join(_folder, "test.db")
-_connection = sqlite3.connect(_path)
-with open(database.SCHEMA, encoding="utf-8") as _schema:
-    _connection.executescript(_schema.read())
-_connection.close()
-database.use_database(_path)
 atexit.register(shutil.rmtree, _folder, True)
+# EN: TEST_DATABASE_URL=postgresql://.../postgres runs the scenario on a brand-new PostgreSQL
+#     database created on that server (and dropped at the end); without it, a SQLite file.
+# PT: TEST_DATABASE_URL=postgresql://.../postgres roda o cenário num banco PostgreSQL novinho,
+#     criado nesse servidor (e apagado no fim); sem ela, um arquivo SQLite.
+_server = os.environ.get("TEST_DATABASE_URL")
+if _server:
+    import uuid
+    import psycopg2
+
+    _name = "sf_test_" + uuid.uuid4().hex[:12]
+
+    def _admin(command):
+        connection = psycopg2.connect(_server)
+        connection.autocommit = True
+        connection.cursor().execute(command)
+        connection.close()
+
+    _admin("CREATE DATABASE " + _name)
+    database.use_postgres(_server.rsplit("/", 1)[0] + "/" + _name)
+    database.create_schema()
+
+    def _drop():
+        if database._db is not None:
+            database._db._disconnect()
+        _admin("DROP DATABASE IF EXISTS " + _name + " WITH (FORCE)")
+    atexit.register(_drop)
+else:
+    _path = os.path.join(_folder, "test.db")
+    _connection = sqlite3.connect(_path)
+    with open(database.SCHEMA, encoding="utf-8") as _schema:
+        _connection.executescript(_schema.read())
+    _connection.close()
+    database.use_database(_path)
 
 import app as appmod  # noqa: E402
 

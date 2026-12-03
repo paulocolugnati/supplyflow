@@ -25,7 +25,7 @@ import re
 
 from flask import Blueprint, flash, redirect, render_template, request
 
-from database import get_db
+from database import get_db, like
 from helpers import escape_like, money_input, parse_money, parse_percent, safe_redirect_target
 from permissions import check_quota, get_scoped, has_role, require_role, workspace_id
 from translations import _
@@ -116,9 +116,9 @@ def index():
     conditions = ["workspace_id = ?"]
     params = [workspace_id()]
     if q:
-        like = "%" + escape_like(q) + "%"
-        conditions.append("(name LIKE ? ESCAPE '!' OR sku LIKE ? ESCAPE '!')")
-        params += [like, like]
+        pattern = "%" + escape_like(q) + "%"
+        conditions.append("(" + like("name") + " OR " + like("sku") + ")")
+        params += [pattern, pattern]
     if status == "active":
         conditions.append("active = 1")
     elif status == "inactive":
@@ -127,7 +127,7 @@ def index():
     # EN: only the fixed condition strings are joined; values go through "?"
     # PT: só os pedaços fixos são juntados; os valores passam por "?"
     products = get_db().execute(
-        "SELECT * FROM products WHERE " + " AND ".join(conditions) + " ORDER BY active DESC, name COLLATE NOCASE",
+        "SELECT * FROM products WHERE " + " AND ".join(conditions) + " ORDER BY active DESC, LOWER(name)",
         *params,
     )
     for product in products:

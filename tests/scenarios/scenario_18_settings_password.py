@@ -45,9 +45,12 @@ r = upload(owner, "/onboarding", GOOD, "../../../app.py", png_bytes())
 w = one("SELECT * FROM workspaces WHERE id = ?", wa)
 show("valid data + PNG saved, goes to step 2", r.status_code == 302 and r.headers["Location"] == "/onboarding/limits"
      and w["cnpj"] == "11222333000181" and w["email"] == "contato@sabor.com" and w["phone"] == "5511987654321" and w["city"] == "Campinas")
-show("logo stored with a random name in the logo folder (user's file name ignored)", re.fullmatch(r"/static/uploads/logos/[0-9a-f]{32}\.png", w["logo_path"] or "") is not None)
-logo_file = os.path.join(app.static_folder, "uploads", "logos", w["logo_path"].rsplit("/", 1)[1]); created_files.append(logo_file)
-show("the file exists and is the PNG sent", os.path.isfile(logo_file) and open(logo_file, "rb").read() == png_bytes())
+show("logo stored with a random name (user's file name ignored)", re.fullmatch(r"/logos/[0-9a-f]{32}\.png", w["logo_path"] or "") is not None)
+logo_file = w["logo_path"]
+served = app.test_client().get(logo_file)
+show("the logo is served (even logged out) and is the PNG sent", served.status_code == 200 and served.data == png_bytes() and served.mimetype == "image/png")
+show("unknown or malformed logo names -> 404", app.test_client().get("/logos/" + "0" * 32 + ".png").status_code == 404
+     and app.test_client().get("/logos/..%2Fapp.py").status_code == 404)
 show("step 1 again -> moves on (CNPJ already saved)", owner.get("/onboarding").headers["Location"] == "/onboarding/limits")
 post(owner, "/onboarding/limits", action="skip")
 show("skip in step 2 finishes the setup", one("SELECT onboarding_done d FROM workspaces WHERE id = ?", wa)["d"] == 1 and owner.get("/").headers["Location"] == "/dashboard")
@@ -69,10 +72,10 @@ show("owner changes e-mail, WhatsApp and city; name and CNPJ ignored", r.status_
 old_logo = logo_file
 r = upload(owner, "/settings", dict(email="novo@sabor.com", phone="(19) 99999-0000", city="Valinhos"), "nova.png", png_bytes())
 w = one("SELECT * FROM workspaces WHERE id = ?", wa)
-new_logo = os.path.join(app.static_folder, "uploads", "logos", w["logo_path"].rsplit("/", 1)[1]); created_files.append(new_logo)
-show("new logo replaces and deletes the old file", os.path.isfile(new_logo) and not os.path.exists(old_logo))
+new_logo = w["logo_path"]
+show("new logo replaces and deletes the old one", app.test_client().get(new_logo).status_code == 200 and app.test_client().get(old_logo).status_code == 404)
 upload(owner, "/settings", dict(email="novo@sabor.com", phone="(19) 99999-0000", city="Valinhos", remove_logo="1"))
-show("remove logo deletes the file and clears the path", one("SELECT logo_path p FROM workspaces WHERE id = ?", wa)["p"] is None and not os.path.exists(new_logo))
+show("remove logo deletes it and clears the path", one("SELECT logo_path p FROM workspaces WHERE id = ?", wa)["p"] is None and app.test_client().get(new_logo).status_code == 404)
 db.execute("UPDATE workspaces SET logo_path = '/static/uploads/logos/../../../app.py' WHERE id = ?", wa)
 upload(owner, "/settings", dict(email="novo@sabor.com", phone="(19) 99999-0000", city="Valinhos", remove_logo="1"))
 show("a tampered logo path never deletes files outside the folder", os.path.isfile(os.path.join(os.getcwd(), "app.py")))

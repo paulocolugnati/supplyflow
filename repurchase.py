@@ -13,7 +13,7 @@ PT: Alertas de recompra (ARCHITECTURE.md §6.7). Um cliente com pelo menos 3 ped
     consulta fica em `workspace_alerts`.
 """
 
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from database import get_db
 from pricing import round_div
@@ -71,7 +71,7 @@ def workspace_alerts(workspace_id, today, owner_id=None):
         As datas são o dia de São Paulo de cada aceite (UTC menos 3 horas).
     """
     sql = (
-        "SELECT q.company_id, date(q.customer_decided_at, '-3 hours') AS day "
+        "SELECT q.company_id, q.customer_decided_at "
         "FROM quotes q JOIN companies c ON c.id = q.company_id "
         "WHERE q.workspace_id = ? AND q.status = 'accepted' AND q.customer_decided_at IS NOT NULL"
     )
@@ -82,7 +82,9 @@ def workspace_alerts(workspace_id, today, owner_id=None):
 
     by_company = {}
     for row in get_db().execute(sql, *params):
-        by_company.setdefault(row["company_id"], []).append(row["day"])
+        # EN/PT: São Paulo day = UTC minus 3 hours | dia de São Paulo = UTC menos 3 horas
+        moment = datetime.strptime(row["customer_decided_at"], "%Y-%m-%d %H:%M:%S") - timedelta(hours=3)
+        by_company.setdefault(row["company_id"], []).append(moment.date().isoformat())
 
     alerts = []
     for company_id, days in by_company.items():

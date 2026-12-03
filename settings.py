@@ -24,10 +24,11 @@ PT: Os dados e a configuração da própria distribuidora (só o owner). Registr
     upload nunca sobrescreve outro arquivo nem roda como script. SVG é recusado: pode levar scripts.
 """
 
-import os
+import base64
+import re
 import secrets
 
-from flask import Blueprint, current_app, flash, g, redirect, render_template, request
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request
 
 from database import get_db
 from helpers import (is_valid_email, normalize_cnpj, normalize_phone, parse_percent, support_link)
@@ -39,7 +40,13 @@ settings_bp = Blueprint("settings", __name__)
 NAME_MAX = 100
 CITY_MAX = 80
 LOGO_MAX_BYTES = 1024 * 1024
-LOGO_DIR = ("uploads", "logos")
+# EN: Logos live in the database (table logos), because the server disk is not permanent
+#     (Vercel). They are served by /logos/<random name>.
+# PT: As logos ficam no banco (tabela logos), porque o disco do servidor não é permanente
+#     (Vercel). São servidas por /logos/<nome aleatório>.
+LOGO_PREFIX = "/logos/"
+LOGO_NAME = re.compile(r"[0-9a-f]{32}\.(png|jpg|webp)")
+LOGO_TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
 # EN: first bytes ("magic numbers") of each accepted image type -> file extension
 # PT: primeiros bytes ("números mágicos") de cada tipo de imagem aceito -> extensão
 LOGO_SIGNATURES = (
@@ -89,30 +96,41 @@ def store_logo(logo, old_path):
     PT: Salva a logo com um nome aleatório e apaga a anterior. Devolve o caminho da URL.
     """
     data, extension = logo
-    folder = os.path.join(current_app.static_folder, *LOGO_DIR)
-    os.makedirs(folder, exist_ok=True)
     name = f"{secrets.token_hex(16)}.{extension}"
-    with open(os.path.join(folder, name), "wb") as file:
-        file.write(data)
+    get_db().execute("INSERT INTO logos (name, workspace_id, data) VALUES (?, ?, ?)",
+                     name, workspace_id(), base64.b64encode(data).decode("ascii"))
     remove_logo_file(old_path)
-    return "/static/" + "/".join(LOGO_DIR) + "/" + name
+    return LOGO_PREFIX + name
 
 
 def remove_logo_file(path):
-    """EN: Delete a logo file this app created. Only paths inside the logo folder, with a
-        plain file name, are touched (never "../" or another folder).
-    PT: Apaga um arquivo de logo que o próprio sistema criou. Só caminhos dentro da pasta de
-        logos, com um nome de arquivo simples, são mexidos (nunca "../" ou outra pasta).
+    """EN: Delete a logo this app stored, only of the active workspace. Any other path
+        (a tampered one, or a fixed image) is left alone.
+    PT: Apaga uma logo que o próprio sistema guardou, só da distribuidora ativa. Qualquer
+        outro caminho (adulterado, ou uma imagem fixa) não é mexido.
     """
-    prefix = "/static/" + "/".join(LOGO_DIR) + "/"
-    if not path or not path.startswith(prefix):
+    if not path or not path.startswith(LOGO_PREFIX):
         return
-    name = path[len(prefix):]
-    if not name or "/" in name or "\\" in name or ".." in name:
-        return
-    full = os.path.join(current_app.static_folder, *LOGO_DIR, name)
-    if os.path.isfile(full):
-        os.remove(full)
+    name = path[len(LOGO_PREFIX):]
+    if LOGO_NAME.fullmatch(name):
+        get_db().execute("DELETE FROM logos WHERE name = ? AND workspace_id = ?", name, workspace_id())
+
+
+@settings_bp.route("/logos/<name>")
+def logo(name):
+    """EN: Serve a stored logo. Public, like a static file: quote documents and the buyer
+        portal show it, and the name is 128 random bits.
+    PT: Entrega uma logo guardada. Pública, como um arquivo estático: o documento do
+        orçamento e o portal do comprador mostram, e o nome tem 128 bits aleatórios.
+    """
+    found = LOGO_NAME.fullmatch(name)
+    rows = get_db().execute("SELECT data FROM logos WHERE name = ?", name) if found else []
+    if not rows:
+        abort(404)
+    response = current_app.response_class(base64.b64decode(rows[0]["data"]), mimetype=LOGO_TYPES[found.group(1)])
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def read_company_form(identity_editable):

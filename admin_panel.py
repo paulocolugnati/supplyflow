@@ -23,7 +23,7 @@ from functools import wraps
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
-from database import get_db
+from database import get_db, group_concat, like
 from helpers import escape_like, money_input, normalize_cnpj, now_utc, parse_money
 from permissions import quota_usage
 from translations import _
@@ -57,7 +57,7 @@ def workspace_rows(search=""):
     sql = (
         "SELECT w.id AS workspace_id, w.name AS workspace_name, w.custom_price_cents, w.plan_started_at, w.cnpj AS workspace_cnpj, "
         "w.created_at, p.*, p.name AS plan_name, "
-        "(SELECT group_concat(u.name || ' <' || u.email || '>', ', ') FROM memberships m "
+        "(SELECT " + group_concat("u.name || ' <' || u.email || '>'", ", ") + " FROM memberships m "
         " JOIN users u ON u.id = m.user_id WHERE m.workspace_id = w.id AND m.role = 'owner') AS owners, "
         "(SELECT COUNT(*) FROM customer_users cu WHERE cu.workspace_id = w.id) AS buyers, "
         "(SELECT COUNT(*) FROM users r WHERE r.referred_by_workspace_id = w.id) AS referred "
@@ -65,7 +65,7 @@ def workspace_rows(search=""):
     )
     params = []
     if search:
-        sql += " WHERE w.name LIKE ? ESCAPE '!'"
+        sql += " WHERE " + like("w.name")
         params.append("%" + escape_like(search) + "%")
     rows = get_db().execute(sql + " ORDER BY w.created_at DESC, w.id DESC", *params)
 
