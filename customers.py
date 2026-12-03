@@ -21,7 +21,7 @@ PT: Regras (docs/ARCHITECTURE.md, seções 5.6, 5.7, 6.1, 6.9 e 8):
 
 from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 
-from database import get_db
+from database import get_db, like
 from helpers import (apology, escape_like, is_valid_email, new_token, normalize_cnpj, normalize_phone,
                      now_utc, utc_in_days, whatsapp_link)
 from permissions import (can_modify, check_quota, get_scoped, has_role, is_workspace_user, own_sales_filter,
@@ -203,13 +203,13 @@ def index():
     params = [workspace_id()]
 
     if q:
-        like = "%" + escape_like(q) + "%"
+        pattern = "%" + escape_like(q) + "%"
         digits = "".join(ch for ch in q if ch.isdigit())
-        part = "(c.name LIKE ? ESCAPE '!' OR c.city LIKE ? ESCAPE '!'"
-        params += [like, like]
+        part = "(" + like("c.name") + " OR " + like("c.city")
+        params += [pattern, pattern]
         if digits:
             # EN: "11.222" also finds the CNPJ stored as digits | PT: "11.222" também acha o CNPJ guardado em dígitos
-            part += " OR c.cnpj LIKE ? ESCAPE '!'"
+            part += " OR " + like("c.cnpj")
             params.append("%" + digits + "%")
         conditions.append(part + ")")
     if segment:
@@ -232,7 +232,7 @@ def index():
         "(SELECT COUNT(*) FROM customer_users cu JOIN users b ON b.id = cu.user_id "
         " WHERE cu.company_id = c.id AND b.referred_by_workspace_id = c.workspace_id) AS brought_count "
         "FROM companies c LEFT JOIN users u ON u.id = c.owner_id "
-        "WHERE " + " AND ".join(conditions) + " ORDER BY c.name COLLATE NOCASE"
+        "WHERE " + " AND ".join(conditions) + " ORDER BY LOWER(c.name)"
     )
     customers = get_db().execute(sql, *params)
     for customer in customers:
@@ -288,7 +288,7 @@ def show(customer_id):
     customer = get_scoped("companies", customer_id)
     owner = get_db().execute("SELECT name FROM users WHERE id = ?", customer["owner_id"]) if customer["owner_id"] else []
     contacts = get_db().execute(
-        "SELECT * FROM contacts WHERE company_id = ? AND workspace_id = ? ORDER BY name COLLATE NOCASE",
+        "SELECT * FROM contacts WHERE company_id = ? AND workspace_id = ? ORDER BY LOWER(name)",
         customer_id, workspace_id(),
     )
     for contact in contacts:

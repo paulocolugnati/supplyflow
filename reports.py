@@ -30,7 +30,7 @@ PT: Relatório de vendas de um período, para o painel: totais, ticket, convers�
 
 from datetime import datetime, timedelta, timezone
 
-from database import get_db
+from database import binary, get_db
 from helpers import SAO_PAULO
 from pricing import round_div
 
@@ -186,7 +186,7 @@ def report(workspace_id, period, owner_id=None):
     mine_params = [owner_id] if owner_id else []
     period_sql, period_params = between("q.sent_at", start, end)
     sent = db.execute(
-        "SELECT COUNT(*) AS n, COALESCE(SUM(q.status = 'accepted'), 0) AS accepted FROM quotes q "
+        "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN q.status = 'accepted' THEN 1 ELSE 0 END), 0) AS accepted FROM quotes q "
         "JOIN opportunities o ON o.id = q.opportunity_id WHERE q.workspace_id = ? AND q.sent_at IS NOT NULL"
         + period_sql + mine, workspace_id, *period_params, *mine_params,
     )[0]
@@ -200,7 +200,7 @@ def report(workspace_id, period, owner_id=None):
 
     period_sql, period_params = between("o.closed_at", start, end)
     losses = db.execute(
-        "SELECT MIN(TRIM(o.lost_reason)) AS reason, COUNT(*) AS n, COALESCE(SUM(o.value_cents), 0) AS total "
+        "SELECT MIN(" + binary("TRIM(o.lost_reason)") + ") AS reason, COUNT(*) AS n, COALESCE(SUM(o.value_cents), 0) AS total "
         "FROM opportunities o JOIN stages s ON s.id = o.stage_id WHERE o.workspace_id = ? AND s.kind = 'lost'"
         + period_sql + mine + " GROUP BY LOWER(TRIM(COALESCE(o.lost_reason, ''))) ORDER BY n DESC, total DESC LIMIT 6",
         workspace_id, *period_params, *mine_params,
@@ -225,6 +225,6 @@ def team_overdue(workspace_id, today):
     return get_db().execute(
         "SELECT u.name, COUNT(*) AS n, MIN(t.due_date) AS oldest FROM tasks t JOIN users u ON u.id = t.assignee_id "
         "WHERE t.workspace_id = ? AND t.done_at IS NULL AND t.due_date IS NOT NULL AND t.due_date < ? "
-        "GROUP BY t.assignee_id ORDER BY n DESC, oldest",
+        "GROUP BY u.id, u.name ORDER BY n DESC, oldest",
         workspace_id, today,
     )

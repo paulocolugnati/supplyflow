@@ -105,7 +105,7 @@ CREATE TABLE workspaces (
     email                     TEXT,     -- EN: public contact e-mail | PT: e-mail público de contato
     phone                     TEXT,     -- EN: WhatsApp, digits with 55 | PT: WhatsApp, dígitos com 55
     city                      TEXT,
-    logo_path                 TEXT,     -- EN: /static/uploads/logos/<random>.png | PT: /static/uploads/logos/<aleatório>.png
+    logo_path                 TEXT,     -- EN: /logos/<random>.png (table logos) | PT: /logos/<aleatório>.png (tabela logos)
 
     -- EN: Discount ceilings per role and minimum margin, set by the owner
     -- PT: Tetos de desconto por cargo e margem mínima, definidos pelo owner
@@ -125,6 +125,14 @@ CREATE TABLE workspaces (
     CHECK (0 <= member_discount_limit_bps
            AND member_discount_limit_bps <= admin_discount_limit_bps
            AND admin_discount_limit_bps <= 10000)
+);
+
+-- EN: Uploaded company logos, base64 text (the server disk is not permanent on Vercel).
+-- PT: Logos enviadas pelas empresas, em texto base64 (o disco do servidor não é permanente na Vercel).
+CREATE TABLE logos (
+    name         TEXT    PRIMARY KEY,   -- EN: <32 hex>.<png|jpg|webp> | PT: <32 hex>.<png|jpg|webp>
+    workspace_id INTEGER NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+    data         TEXT    NOT NULL
 );
 
 -- EN: Password reset links (sent by e-mail). Like invites, only the SHA-256 hash of the

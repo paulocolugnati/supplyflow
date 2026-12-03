@@ -271,7 +271,7 @@ def show(quote_id):
         quote["created_by"], quote["opportunity_id"], workspace_id(),
     )[0]
     products = db.execute(
-        "SELECT id, sku, name, unit, price_cents FROM products WHERE workspace_id = ? AND active = 1 ORDER BY name COLLATE NOCASE",
+        "SELECT id, sku, name, unit, price_cents FROM products WHERE workspace_id = ? AND active = 1 ORDER BY LOWER(name)",
         workspace_id(),
     )
     items = quote_items(quote_id)

@@ -44,7 +44,7 @@ EXPORTS = {
          ("customers.city", "city", None), ("customers.owner", "owner_name", None),
          ("export.created_at", "created_at", "datetime")],
         "SELECT c.*, u.name AS owner_name FROM companies c LEFT JOIN users u ON u.id = c.owner_id "
-        "WHERE c.workspace_id = ? ORDER BY c.name COLLATE NOCASE",
+        "WHERE c.workspace_id = ? ORDER BY LOWER(c.name)",
     ),
     "opportunities": (
         [("export.title", "title", None), ("customers.col_customer", "company_name", None),
@@ -73,7 +73,7 @@ EXPORTS = {
         [("products.sku", "sku", None), ("products.name", "name", None), ("products.unit", "unit", None),
          ("products.price", "price_cents", "money"), ("export.cost", "cost_cents", "money"),
          ("export.active", "active", "yesno"), ("export.created_at", "created_at", "datetime")],
-        "SELECT * FROM products WHERE workspace_id = ? ORDER BY name COLLATE NOCASE",
+        "SELECT * FROM products WHERE workspace_id = ? ORDER BY LOWER(name)",
     ),
 }
 

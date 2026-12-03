@@ -1,6 +1,7 @@
+import hmac
 import os
+import threading
 import secrets
-import sqlite3
 
 import click
 from flask import Flask, flash, g, redirect, render_template, request, session
@@ -40,6 +41,10 @@ def load_secret_key():
     """
     if os.environ.get("SECRET_KEY"):
         return os.environ["SECRET_KEY"]
+    # EN: Vercel has no lasting disk, so the key must come from the environment
+    # PT: A Vercel não tem disco permanente, então a chave precisa vir do ambiente
+    if os.environ.get("VERCEL"):
+        raise RuntimeError("Set the SECRET_KEY environment variable on Vercel.")
     os.makedirs(app.instance_path, exist_ok=True)
     path = os.path.join(app.instance_path, "secret_key")
     if not os.path.exists(path):
@@ -58,6 +63,9 @@ app.config["SECRET_KEY"] = load_secret_key()
 # PT: Modo demonstração pública (DEMO_MODE=1 no servidor): o cadastro fica fechado e a
 #     página de login mostra as contas de demonstração. O start.sh recria os dados todo dia.
 DEMO_MODE = os.environ.get("DEMO_MODE") == "1"
+# EN: True only in the thread running the daily demo rebuild, so seed.py can sign up
+# PT: True só na thread que recria a demo todo dia, para o seed.py poder se cadastrar
+_seeding = threading.local()
 app.config["SESSION_PERMANENT"] = False
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -118,7 +126,7 @@ def before_request():
     """
     # EN: Static files (CSS/JS) need no user or database
     # PT: Arquivos estáticos (CSS/JS) não precisam de usuário nem de banco
-    if request.endpoint == "static":
+    if request.endpoint in ("static", "settings.logo", "reset_demo"):
         return None
 
     # EN: Every form that changes data must carry the session's CSRF token
@@ -433,7 +441,7 @@ def register():
     """
     if g.user:
         return redirect(home_url())
-    if DEMO_MODE:
+    if DEMO_MODE and not getattr(_seeding, "active", False):
         return redirect("/login")
 
     # EN: An invite token may come in the URL (GET) or in a hidden field (POST)
@@ -597,21 +605,64 @@ def init_db(reset):
     """EN: Create project.db from schema.sql.
     PT: Cria o project.db a partir do schema.sql.
     """
-    if os.path.exists(database.DATABASE):
-        if not reset:
-            raise click.ClickException(
-                "project.db already exists. Use 'flask init-db --reset' to recreate it (all data is lost)."
-            )
-        os.remove(database.DATABASE)
+    try:
+        database.create_schema(reset=reset)
+    except FileExistsError:
+        raise click.ClickException(
+            "The database already exists. Use 'flask init-db --reset' to recreate it (all data is lost)."
+        )
+    click.echo("Database created (" + ("PostgreSQL" if database.is_postgres() else "project.db") + ")")
 
-    # EN: sqlite3 runs the whole script at once; the cs50 library runs one statement per call
-    # PT: o sqlite3 roda o script inteiro de uma vez; a biblioteca cs50 roda um comando por chamada
-    with open(database.SCHEMA, encoding="utf-8") as f:
-        connection = sqlite3.connect(database.DATABASE)
-        connection.executescript(f.read())
-        connection.close()
 
-    click.echo("Database created: project.db")
+@app.route("/internal/reset-demo")
+def reset_demo():
+    """EN: Rebuild the public demo (empty database + seed.py). Called once a day by the Vercel
+        cron (vercel.json), which sends "Authorization: Bearer <CRON_SECRET>". Only works with
+        DEMO_MODE=1 and CRON_SECRET set, so it can never wipe a real database.
+    PT: Recria a demonstração pública (banco vazio + seed.py). Chamada uma vez por dia pelo
+        cron da Vercel (vercel.json), que envia "Authorization: Bearer <CRON_SECRET>". Só
+        funciona com DEMO_MODE=1 e CRON_SECRET definidos, então nunca apaga um banco real.
+    """
+    secret = os.environ.get("CRON_SECRET")
+    if not DEMO_MODE or not secret or not hmac.compare_digest(
+            request.headers.get("Authorization", ""), "Bearer " + secret):
+        return "Not found", 404
+    import importlib
+    import shutil
+    import tempfile
+
+    import seed
+
+    # EN: Build the demo in a temporary SQLite file (fast, no network), then copy it in bulk to
+    #     PostgreSQL. Seeding PostgreSQL directly makes thousands of network round trips and
+    #     passes Vercel's time limit.
+    # PT: Monta a demo num arquivo SQLite temporário (rápido, sem rede) e copia em lote para o
+    #     PostgreSQL. Semear direto no PostgreSQL faz milhares de idas e voltas pela rede e
+    #     passa do limite de tempo da Vercel.
+    postgres_url = database.DATABASE_URL
+    folder = tempfile.mkdtemp(prefix="supplyflow-demo-")
+    _seeding.active = True
+    try:
+        database.use_database(os.path.join(folder, "demo.db"))
+        database.create_schema()
+        importlib.reload(seed)  # EN/PT: fresh connection to the new database | conexão nova com o banco novo
+        seed.main()
+        database.get_db()._disconnect()
+        demo_file = database.DATABASE
+        if postgres_url:
+            database.use_postgres(postgres_url)
+            database.create_schema(reset=True)
+            database.copy_sqlite_to_postgres(demo_file)
+        else:
+            database.use_database(os.path.join(database.ROOT, "project.db"))
+            shutil.copyfile(demo_file, database.DATABASE)
+    finally:
+        _seeding.active = False
+        if postgres_url:
+            database.use_postgres(postgres_url)
+        shutil.rmtree(folder, ignore_errors=True)
+    session.clear()
+    return "Demo rebuilt", 200
 
 
 @app.cli.command("make-admin")

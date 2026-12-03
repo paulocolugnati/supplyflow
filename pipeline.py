@@ -137,8 +137,8 @@ def board():
 def form_options():
     db = get_db()
     return {
-        "companies": db.execute("SELECT id, name FROM companies WHERE workspace_id = ? ORDER BY name COLLATE NOCASE", workspace_id()),
-        "contacts": db.execute("SELECT id, name, company_id FROM contacts WHERE workspace_id = ? ORDER BY name COLLATE NOCASE", workspace_id()),
+        "companies": db.execute("SELECT id, name FROM companies WHERE workspace_id = ? ORDER BY LOWER(name)", workspace_id()),
+        "contacts": db.execute("SELECT id, name, company_id FROM contacts WHERE workspace_id = ? ORDER BY LOWER(name)", workspace_id()),
         "pipelines": pipelines(),
         "stages": db.execute("SELECT * FROM stages WHERE workspace_id = ? ORDER BY pipeline_id, position, id", workspace_id()),
         "staff": db.execute(

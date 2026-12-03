@@ -24,7 +24,7 @@ from datetime import datetime
 from flask import Blueprint, flash, g, redirect, render_template, request
 
 from database import get_db
-from helpers import apology, now_utc, safe_redirect_target, today_sp
+from helpers import apology, now_utc, utc_in_days, safe_redirect_target, today_sp
 from permissions import (find_scoped, find_visible_opportunity, get_scoped, has_role, is_workspace_user, require_role,
                          sees_all_sales, workspace_id)
 from translations import _
@@ -133,8 +133,8 @@ def tasks_for(field, value):
     if field not in ("company_id", "opportunity_id"):
         raise ValueError(field)
     today = today_sp()
-    where = "t." + field + " = ? AND (t.done_at IS NULL OR t.done_at >= datetime('now', '-14 days'))"
-    params = [value]
+    where = "t." + field + " = ? AND (t.done_at IS NULL OR t.done_at >= ?)"
+    params = [value, utc_in_days(-14)]
     if not sees_all_sales():
         # EN: sellers see only tasks they own or created | PT: vendedores veem só tarefas deles ou criadas por eles
         where += " AND (t.assignee_id = ? OR t.created_by = ?)"
@@ -178,7 +178,7 @@ def index():
         "ORDER BY t.done_at DESC LIMIT 8",
         workspace_id(), g.user["id"], scope,
     )
-    companies = get_db().execute("SELECT id, name FROM companies WHERE workspace_id = ? ORDER BY name COLLATE NOCASE", workspace_id())
+    companies = get_db().execute("SELECT id, name FROM companies WHERE workspace_id = ? ORDER BY LOWER(name)", workspace_id())
     staff = get_db().execute(
         "SELECT u.id, u.name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY u.name",
         workspace_id(),
