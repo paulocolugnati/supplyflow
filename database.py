@@ -138,7 +138,7 @@ def postgres_schema(sql):
     assert forward in re.sub(r" +", " ", sql), "schema.sql changed: update postgres_schema()"
     sql = re.sub(r"(referred_by_workspace_id\s+INTEGER)\s+REFERENCES workspaces \(id\) ON DELETE SET NULL", r"\1", sql)
     sql += ("\nALTER TABLE users ADD FOREIGN KEY (referred_by_workspace_id)"
-            " REFERENCES workspaces (id) ON DELETE SET NULL;\n")
+            " REFERENCES workspaces (id) ON DELETE SET NULL DEFERRABLE INITIALLY IMMEDIATE;\n")
     return sql
 
 
@@ -193,3 +193,41 @@ def binary(expression):
         configuração de idioma do servidor PostgreSQL.
     """
     return f'{expression} COLLATE "C"' if is_postgres() else expression
+
+
+def copy_sqlite_to_postgres(sqlite_path):
+    """EN: Replace every row of the PostgreSQL database with the rows of a SQLite file built
+        from the same schema.sql, in a few bulk statements (one transaction). Used by the
+        daily demo rebuild: seeding over the network row by row is too slow for Vercel.
+    PT: Troca todas as linhas do banco PostgreSQL pelas linhas de um arquivo SQLite criado
+        com o mesmo schema.sql, em poucos comandos em lote (uma transação). Usado na recriação
+        diária da demo: semear pela rede linha a linha é lento demais para a Vercel.
+    """
+    import psycopg2
+    from psycopg2.extras import execute_values
+
+    with open(SCHEMA, encoding="utf-8") as f:
+        tables = re.findall(r"(?im)^CREATE TABLE (\w+)", f.read())
+
+    source = sqlite3.connect(sqlite_path)
+    target = psycopg2.connect(_postgres_url(DATABASE_URL))
+    try:
+        with target, target.cursor() as cursor:
+            # EN: users <-> workspaces point to each other; check that key at commit
+            # PT: users <-> workspaces apontam um para o outro; essa chave é conferida no commit
+            cursor.execute("SET CONSTRAINTS ALL DEFERRED")
+            cursor.execute("TRUNCATE " + ", ".join(tables) + " RESTART IDENTITY CASCADE")
+            for table in tables:
+                rows = source.execute(f"SELECT * FROM {table}")
+                columns = [c[0] for c in rows.description]
+                data = rows.fetchall()
+                if data:
+                    execute_values(cursor, f"INSERT INTO {table} ({', '.join(columns)}) VALUES %s", data,
+                                   page_size=1000)
+                if "id" in columns:
+                    # EN: next automatic id after the copied ones | PT: próximo id automático depois dos copiados
+                    cursor.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
+                                   f"COALESCE((SELECT MAX(id) FROM {table}), 0) + 1, false)")
+    finally:
+        source.close()
+        target.close()

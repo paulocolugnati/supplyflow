@@ -628,15 +628,39 @@ def reset_demo():
             request.headers.get("Authorization", ""), "Bearer " + secret):
         return "Not found", 404
     import importlib
+    import shutil
+    import tempfile
 
-    database.create_schema(reset=True)
     import seed
+
+    # EN: Build the demo in a temporary SQLite file (fast, no network), then copy it in bulk to
+    #     PostgreSQL. Seeding PostgreSQL directly makes thousands of network round trips and
+    #     passes Vercel's time limit.
+    # PT: Monta a demo num arquivo SQLite temporário (rápido, sem rede) e copia em lote para o
+    #     PostgreSQL. Semear direto no PostgreSQL faz milhares de idas e voltas pela rede e
+    #     passa do limite de tempo da Vercel.
+    postgres_url = database.DATABASE_URL
+    folder = tempfile.mkdtemp(prefix="supplyflow-demo-")
     _seeding.active = True
     try:
-        importlib.reload(seed)  # EN/PT: fresh connection after the reset | conexão nova depois do reset
+        database.use_database(os.path.join(folder, "demo.db"))
+        database.create_schema()
+        importlib.reload(seed)  # EN/PT: fresh connection to the new database | conexão nova com o banco novo
         seed.main()
+        database.get_db()._disconnect()
+        demo_file = database.DATABASE
+        if postgres_url:
+            database.use_postgres(postgres_url)
+            database.create_schema(reset=True)
+            database.copy_sqlite_to_postgres(demo_file)
+        else:
+            database.use_database(os.path.join(database.ROOT, "project.db"))
+            shutil.copyfile(demo_file, database.DATABASE)
     finally:
         _seeding.active = False
+        if postgres_url:
+            database.use_postgres(postgres_url)
+        shutil.rmtree(folder, ignore_errors=True)
     session.clear()
     return "Demo rebuilt", 200
 
